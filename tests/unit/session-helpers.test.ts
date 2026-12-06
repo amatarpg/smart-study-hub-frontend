@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { describe, expect, it } from "vitest";
+import { middleware } from "@/middleware";
 import {
   COOKIE,
   applySessionCookies,
@@ -80,5 +81,45 @@ describe("session cookies", () => {
     for (const name of [COOKIE.access, COOKIE.refresh, COOKIE.school]) {
       expect(cookie(response, name)).toMatch(/Max-Age=0/i);
     }
+  });
+});
+
+function navigation(pathname: string, cookieHeader?: string) {
+  return new NextRequest(new URL(pathname, "http://app.test"), {
+    headers: cookieHeader ? { cookie: cookieHeader } : {},
+  });
+}
+
+describe("middleware routing", () => {
+  it("lets an unknown path reach the 404 page instead of the login screen", () => {
+    const response = middleware(navigation("/zzz-tidak-ada"));
+    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("still guards a known app page for a signed-out visitor", () => {
+    const response = middleware(navigation("/katalog"));
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("http://app.test/login?next=%2Fkatalog");
+  });
+
+  it("guards nested app pages and keeps the requested path", () => {
+    const response = middleware(navigation("/ujian/kerjakan"));
+    expect(response.headers.get("location")).toBe("http://app.test/login?next=%2Fujian%2Fkerjakan");
+  });
+
+  it("sends the root to the login screen without a next parameter", () => {
+    const response = middleware(navigation("/"));
+    expect(response.headers.get("location")).toBe("http://app.test/login");
+  });
+
+  it("keeps a signed-in visitor out of the login screen", () => {
+    const response = middleware(navigation("/login", `${COOKIE.access}=token`));
+    expect(response.headers.get("location")).toBe("http://app.test/");
+  });
+
+  it("serves an unknown path for a signed-in visitor as well", () => {
+    const response = middleware(navigation("/zzz-tidak-ada", `${COOKIE.access}=token`));
+    expect(response.headers.get("x-middleware-next")).toBe("1");
   });
 });
