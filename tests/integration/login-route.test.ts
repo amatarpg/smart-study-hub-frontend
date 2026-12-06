@@ -106,6 +106,20 @@ describe("POST /api/auth/login", () => {
     });
   });
 
+  it("does not report an unexpected upstream status as wrong credentials", async () => {
+    for (const status of [404, 422]) {
+      call.mockResolvedValue(res(status, { detail: "Not Found" }));
+      const response = await POST(loginRequest({ email: "a@b.test", password: "pw" }));
+      expect(response.status).toBe(502);
+      await expect(response.json()).resolves.toEqual({
+        error: {
+          message:
+            "Layanan akademik tidak dapat memproses permintaan masuk. Coba lagi atau hubungi admin sekolah.",
+        },
+      });
+    }
+  });
+
   it("maps rate limiting to a 429", async () => {
     call.mockResolvedValue(res(429));
     const response = await POST(loginRequest({ email: "a@b.test", password: "pw" }));

@@ -1,7 +1,18 @@
 import "server-only";
 import { ProxyAgent, fetch as undiciFetch } from "undici";
 
-export const API_URL = (process.env.STUDYHUB_API_URL ?? "").replace(/\/+$/, "");
+/**
+ * Every backend route lives under /api/v1. A base URL without that prefix
+ * answers 404 for each call, which used to surface as "wrong password" on
+ * login, so the prefix is added here instead of trusting the environment.
+ */
+export function normalizeApiUrl(raw: string): string {
+  const base = raw.trim().replace(/\/+$/, "");
+  if (!base) return "";
+  return /\/api\/v\d+$/i.test(base) ? base : `${base}/api/v1`;
+}
+
+export const API_URL = normalizeApiUrl(process.env.STUDYHUB_API_URL ?? "");
 
 export class BackendUnavailable extends Error {}
 

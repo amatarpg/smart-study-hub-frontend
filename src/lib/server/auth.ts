@@ -28,9 +28,16 @@ export async function loginWithPassword(
           { status: 503 },
         );
       }
+      if (login.status === 400 || login.status === 401 || login.status === 403) {
+        return NextResponse.json(
+          { error: { message: "Email atau kata sandi tidak cocok" } },
+          { status: 401 },
+        );
+      }
+      console.error("[auth] unexpected login status", login.status, login.text.slice(0, 200));
       return NextResponse.json(
-        { error: { message: "Email atau kata sandi tidak cocok" } },
-        { status: 401 },
+        { error: { message: "Layanan akademik tidak dapat memproses permintaan masuk. Coba lagi atau hubungi admin sekolah." } },
+        { status: 502 },
       );
     }
 
