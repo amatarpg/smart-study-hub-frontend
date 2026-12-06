@@ -107,7 +107,7 @@ describe("POST /api/auth/login", () => {
   });
 
   it("does not report an unexpected upstream status as wrong credentials", async () => {
-    for (const status of [404, 422]) {
+    for (const status of [400, 403, 404, 422]) {
       call.mockResolvedValue(res(status, { detail: "Not Found" }));
       const response = await POST(loginRequest({ email: "a@b.test", password: "pw" }));
       expect(response.status).toBe(502);

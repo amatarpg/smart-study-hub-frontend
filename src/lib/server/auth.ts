@@ -28,7 +28,7 @@ export async function loginWithPassword(
           { status: 503 },
         );
       }
-      if (login.status === 400 || login.status === 401 || login.status === 403) {
+      if (login.status === 401) {
         return NextResponse.json(
           { error: { message: "Email atau kata sandi tidak cocok" } },
           { status: 401 },

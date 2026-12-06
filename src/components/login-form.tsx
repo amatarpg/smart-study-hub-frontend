@@ -99,6 +99,7 @@ export function LoginForm() {
         <Field label="Email sekolah" htmlFor={emailId} required>
           <Input
             id={emailId}
+            name="email"
             type="email"
             inputMode="email"
             autoComplete="username"
@@ -115,6 +116,7 @@ export function LoginForm() {
           <div className="relative">
             <Input
               id={passwordId}
+              name="password"
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
               placeholder="Kata sandi akun"
