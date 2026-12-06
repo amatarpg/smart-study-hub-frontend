@@ -1,6 +1,7 @@
 "use client";
 
 import { Building2, Check, LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { RealtimePanel } from "@/components/akun/realtime-panel";
 import { useSession } from "@/components/shell/session-provider";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { Avatar } from "@/components/ui/avatar";
@@ -100,6 +101,8 @@ export default function AkunPage() {
               </ul>
             </div>
           </section>
+
+          <RealtimePanel />
 
           <section className="card overflow-hidden">
             <div className="border-b px-5 py-4">

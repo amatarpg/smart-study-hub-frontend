@@ -1,6 +1,6 @@
 "use client";
 
-import { GraduationCap, Plus, ShieldCheck, UserRound, Users } from "lucide-react";
+import { GraduationCap, Pencil, Plus, ShieldCheck, UserRound, Users } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useSession } from "@/components/shell/session-provider";
@@ -25,6 +25,7 @@ import type {
   SchoolAdmin,
   Student,
   Teacher,
+  TransitionAction,
 } from "@/lib/types";
 
 const TABS = [
@@ -362,11 +363,48 @@ function StudentDetail({
   const openPeriod = (periods.data ?? []).find((row) => row.status === "open");
   const [periodId, setPeriodId] = useState(openPeriod?.id ?? "");
   const [classId, setClassId] = useState("");
+  const [transitionFor, setTransitionFor] = useState<Enrollment | null>(null);
+  const [transitionAction, setTransitionAction] = useState<TransitionAction>("promoted");
+  const [targetClassId, setTargetClassId] = useState("");
   const [pending, setPending] = useState(false);
   const enrollments = useApi<Enrollment[]>(
     periodId ? `student-enrollments?period_id=${periodId}&student_id=${student.id}&limit=50` : null,
   );
   const classMap = new Map((classes.data ?? []).map((row) => [row.id, row]));
+
+  const TRANSITIONS: { action: TransitionAction; label: string; hint: string }[] = [
+    { action: "promoted", label: "Naik kelas", hint: "Tutup semester ini dan tempatkan ke kelas berikutnya." },
+    { action: "repeated", label: "Tinggal kelas", hint: "Tutup semester ini dan ulang di kelas yang dipilih." },
+    { action: "continued", label: "Lanjut semester", hint: "Lanjut ke semester berikutnya di kelas yang sama." },
+    { action: "graduated", label: "Lulus", hint: "Tutup riwayat sebagai kelulusan." },
+    { action: "withdrawn", label: "Berhenti", hint: "Tutup riwayat karena siswa keluar." },
+  ];
+
+  async function transition(event: React.FormEvent) {
+    event.preventDefault();
+    if (!transitionFor) return;
+    setPending(true);
+    try {
+      await api(`student-enrollments/${transitionFor.id}/transition`, {
+        method: "POST",
+        body: {
+          expected_revision: transitionFor.revision,
+          action: transitionAction,
+          effective_on: new Date().toISOString().slice(0, 10),
+          target_class_id: targetClassId || null,
+        },
+      });
+      toast.success("Status kesiswaan diperbarui", "Rekaman lama ditutup, rekaman baru dibuat bila relevan.");
+      setTransitionFor(null);
+      setTargetClassId("");
+      enrollments.refetch();
+      onChanged();
+    } catch (cause) {
+      toast.error("Transisi gagal", cause instanceof Error ? cause.message : undefined);
+    } finally {
+      setPending(false);
+    }
+  }
 
   async function enroll(event: React.FormEvent) {
     event.preventDefault();
@@ -468,13 +506,68 @@ function StudentDetail({
           ) : (
             <ul className="mt-3 space-y-2">
               {enrollments.data?.map((row) => (
-                <li key={row.id} className="flex items-center justify-between gap-3 rounded-control border px-3 py-2.5">
-                  <span className="text-label font-semibold">{classMap.get(row.class_id)?.name ?? "Kelas"}</span>
-                  <Badge tone={statusTone(row.state)}>{statusLabel(row.state)}</Badge>
+                <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-control border px-3 py-2.5">
+                  <div className="flex items-center gap-3">
+                    <span className="text-label font-semibold">{classMap.get(row.class_id)?.name ?? "Kelas"}</span>
+                    <Badge tone={statusTone(row.state)}>{statusLabel(row.state)}</Badge>
+                  </div>
+                  {row.state === "active" && student.status === "active" ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setTransitionFor(row);
+                        setTransitionAction("promoted");
+                        setTargetClassId("");
+                      }}
+                    >
+                      Proses kenaikan / kelulusan
+                    </Button>
+                  ) : null}
                 </li>
               ))}
             </ul>
           )}
+
+          {transitionFor ? (
+            <form onSubmit={transition} className="mt-3 space-y-3 rounded-panel border bg-surface p-3">
+              <p className="text-label font-semibold text-heading">
+                Transisi untuk {classMap.get(transitionFor.class_id)?.name ?? "kelas ini"}
+              </p>
+              <FormRow>
+                <Field label="Aksi" htmlFor="transition-action" required>
+                  <Select
+                    id="transition-action"
+                    value={transitionAction}
+                    onChange={(e) => setTransitionAction(e.target.value as TransitionAction)}
+                  >
+                    {TRANSITIONS.map((item) => (
+                      <option key={item.action} value={item.action}>{item.label}</option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field
+                  label="Kelas tujuan"
+                  htmlFor="transition-class"
+                  hint={transitionAction === "promoted" || transitionAction === "repeated" ? "Wajib dipilih." : "Kosongkan bila tidak pindah kelas."}
+                >
+                  <Select id="transition-class" value={targetClassId} onChange={(e) => setTargetClassId(e.target.value)}>
+                    <option value="">Tanpa kelas tujuan</option>
+                    {(classes.data ?? []).map((row) => (
+                      <option key={row.id} value={row.id}>{row.name}</option>
+                    ))}
+                  </Select>
+                </Field>
+              </FormRow>
+              <p className="text-meta text-muted">
+                {TRANSITIONS.find((item) => item.action === transitionAction)?.hint}
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="secondary" onClick={() => setTransitionFor(null)} disabled={pending}>Batal</Button>
+                <Button type="submit" variant="primary" loading={pending}>Simpan transisi</Button>
+              </div>
+            </form>
+          ) : null}
 
           {student.status === "active" ? (
             <form onSubmit={enroll} className="mt-3 flex flex-wrap items-end gap-2 rounded-panel border bg-surface p-3">
@@ -512,6 +605,13 @@ function TeacherTab() {
   const [qualification, setQualification] = useState("");
   const [joinedOn, setJoinedOn] = useState("");
   const [detail, setDetail] = useState<Teacher | null>(null);
+  const [editing, setEditing] = useState<Teacher | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editEmployee, setEditEmployee] = useState("");
+  const [editNip, setEditNip] = useState("");
+  const [editEmployment, setEditEmployment] = useState("");
+  const [editQualification, setEditQualification] = useState("");
+  const [editJoined, setEditJoined] = useState("");
   const [pending, setPending] = useState(false);
   const form = useFormErrors();
 
@@ -559,6 +659,63 @@ function TeacherTab() {
     }
   }
 
+  function edit(teacher: Teacher) {
+    setEditing(teacher);
+    setEditName(teacher.member.full_name);
+    setEditEmployee(teacher.employee_number ?? "");
+    setEditNip(teacher.nip ?? "");
+    setEditEmployment(teacher.employment_type ?? "");
+    setEditQualification(teacher.qualification ?? "");
+    setEditJoined(teacher.joined_on ?? "");
+    form.reset();
+  }
+
+  async function saveEdit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editing) return;
+    form.reset();
+    setPending(true);
+    try {
+      await api(`teachers/${editing.id}`, {
+        method: "PUT",
+        body: {
+          expected_revision: editing.member.revision,
+          full_name: editName.trim(),
+          employee_number: editEmployee.trim() || null,
+          nip: editNip.trim() || null,
+          employment_type: editEmployment || null,
+          qualification: editQualification.trim() || null,
+          joined_on: editJoined || null,
+        },
+      });
+      toast.success("Data guru diperbarui");
+      setEditing(null);
+      query.refetch();
+    } catch (cause) {
+      form.capture(cause);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function toggleActive(teacher: Teacher) {
+    setPending(true);
+    try {
+      if (teacher.member.membership_active) {
+        await api(`teachers/${teacher.id}?expected_revision=${teacher.member.revision}`, { method: "DELETE" });
+        toast.success("Guru dinonaktifkan", "Riwayat mengajar dan ujian tetap tersimpan.");
+      } else {
+        await api(`teachers/${teacher.id}/restore`, { method: "POST", body: { expected_revision: teacher.member.revision } });
+        toast.success("Guru diaktifkan kembali");
+      }
+      query.refetch();
+    } catch (cause) {
+      toast.error("Status gagal diubah", cause instanceof Error ? cause.message : undefined);
+    } finally {
+      setPending(false);
+    }
+  }
+
   const columns: Column<Teacher>[] = [
     {
       key: "name",
@@ -587,7 +744,20 @@ function TeacherTab() {
       header: "",
       align: "right",
       render: (row) => (
-        <Button size="sm" variant="secondary" onClick={() => setDetail(row)}>Detail</Button>
+        <div className="flex justify-end gap-1">
+          <Button size="sm" variant="secondary" onClick={() => setDetail(row)}>Detail</Button>
+          <Button size="icon" variant="ghost" aria-label={`Ubah ${row.member.full_name}`} onClick={() => edit(row)}>
+            <Pencil className="size-3.5" aria-hidden />
+          </Button>
+          <Button
+            size="sm"
+            variant={row.member.membership_active ? "danger" : "secondary"}
+            onClick={() => void toggleActive(row)}
+            disabled={pending}
+          >
+            {row.member.membership_active ? "Nonaktifkan" : "Aktifkan"}
+          </Button>
+        </div>
       ),
     },
   ];
@@ -680,6 +850,55 @@ function TeacherTab() {
         </form>
       </Modal>
 
+      {editing ? (
+        <Modal
+          open
+          onClose={() => setEditing(null)}
+          title={`Ubah data guru · ${editing.member.full_name}`}
+          description="Perubahan nama dan data kepegawaian berlaku untuk seluruh aplikasi."
+          size="lg"
+          footer={
+            <>
+              <Button onClick={() => setEditing(null)} disabled={pending}>Batal</Button>
+              <Button variant="primary" type="submit" form="teacher-edit-form" loading={pending}>Simpan</Button>
+            </>
+          }
+        >
+          <form id="teacher-edit-form" onSubmit={saveEdit} className="space-y-4">
+            {form.message ? <InlineAlert tone="danger">{form.message}</InlineAlert> : null}
+            <FormRow>
+              <Field label="Nama lengkap" htmlFor="teacher-edit-name" required error={form.fields.full_name}>
+                <Input id="teacher-edit-name" required maxLength={120} value={editName} onChange={(e) => setEditName(e.target.value)} />
+              </Field>
+              <Field label="Nomor pegawai" htmlFor="teacher-edit-employee" error={form.fields.employee_number}>
+                <Input id="teacher-edit-employee" maxLength={32} value={editEmployee} onChange={(e) => setEditEmployee(e.target.value)} />
+              </Field>
+            </FormRow>
+            <FormRow>
+              <Field label="NIP" htmlFor="teacher-edit-nip" hint="18 digit angka." error={form.fields.nip}>
+                <Input id="teacher-edit-nip" maxLength={18} value={editNip} onChange={(e) => setEditNip(e.target.value)} />
+              </Field>
+              <Field label="Status kerja" htmlFor="teacher-edit-employment">
+                <Select id="teacher-edit-employment" value={editEmployment} onChange={(e) => setEditEmployment(e.target.value)}>
+                  <option value="">Belum diisi</option>
+                  <option value="permanent">Tetap</option>
+                  <option value="contract">Kontrak</option>
+                  <option value="honorary">Honorer</option>
+                </Select>
+              </Field>
+            </FormRow>
+            <FormRow>
+              <Field label="Tanggal bergabung" htmlFor="teacher-edit-joined">
+                <Input id="teacher-edit-joined" type="date" value={editJoined} onChange={(e) => setEditJoined(e.target.value)} />
+              </Field>
+              <Field label="Kualifikasi" htmlFor="teacher-edit-qualification" error={form.fields.qualification}>
+                <Input id="teacher-edit-qualification" maxLength={120} value={editQualification} onChange={(e) => setEditQualification(e.target.value)} />
+              </Field>
+            </FormRow>
+          </form>
+        </Modal>
+      ) : null}
+
       {detail ? (
         <Modal
           open
@@ -706,6 +925,13 @@ function AdminTab() {
   const [search, setSearch] = useState("");
   const query = useApi<SchoolAdmin[]>("school-admins?limit=100");
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<SchoolAdmin | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editGender, setEditGender] = useState("");
+  const [editBirthDate, setEditBirthDate] = useState("");
+  const [editBirthPlace, setEditBirthPlace] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editAddress, setEditAddress] = useState("");
   const [account, setAccount] = useState<AccountValue>(EMPTY_ACCOUNT);
   const [pending, setPending] = useState(false);
   const form = useFormErrors();
@@ -721,6 +947,63 @@ function AdminTab() {
     setAccount(EMPTY_ACCOUNT);
     form.reset();
     setOpen(true);
+  }
+
+  function edit(admin: SchoolAdmin) {
+    setEditing(admin);
+    setEditName(admin.member.full_name);
+    setEditGender(admin.member.gender ?? "");
+    setEditBirthDate(admin.member.birth_date ?? "");
+    setEditBirthPlace(admin.member.birth_place ?? "");
+    setEditPhone(admin.member.phone_number ?? "");
+    setEditAddress(admin.member.address ?? "");
+    form.reset();
+  }
+
+  async function saveEdit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editing) return;
+    form.reset();
+    setPending(true);
+    try {
+      await api(`school-admins/${editing.id}`, {
+        method: "PUT",
+        body: {
+          expected_revision: editing.member.revision,
+          full_name: editName.trim(),
+          gender: editGender || null,
+          birth_date: editBirthDate || null,
+          birth_place: editBirthPlace.trim() || null,
+          phone_number: editPhone.trim() || null,
+          address: editAddress.trim() || null,
+        },
+      });
+      toast.success("Data admin diperbarui");
+      setEditing(null);
+      query.refetch();
+    } catch (cause) {
+      form.capture(cause);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function toggleActive(admin: SchoolAdmin) {
+    setPending(true);
+    try {
+      if (admin.member.membership_active) {
+        await api(`school-admins/${admin.id}?expected_revision=${admin.member.revision}`, { method: "DELETE" });
+        toast.success("Admin dinonaktifkan", "Akses sekolah ini dimatikan, akun tetap ada.");
+      } else {
+        await api(`school-admins/${admin.id}/restore`, { method: "POST", body: { expected_revision: admin.member.revision } });
+        toast.success("Admin diaktifkan kembali");
+      }
+      query.refetch();
+    } catch (cause) {
+      toast.error("Status gagal diubah", cause instanceof Error ? cause.message : undefined);
+    } finally {
+      setPending(false);
+    }
   }
 
   async function save(event: React.FormEvent) {
@@ -761,6 +1044,26 @@ function AdminTab() {
       ),
     },
     { key: "since", header: "Bergabung", render: (row) => formatDate(row.member.birth_date) === "—" ? "—" : "—" },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      render: (row) => (
+        <div className="flex justify-end gap-1">
+          <Button size="icon" variant="ghost" aria-label={`Ubah ${row.member.full_name}`} onClick={() => edit(row)}>
+            <Pencil className="size-3.5" aria-hidden />
+          </Button>
+          <Button
+            size="sm"
+            variant={row.member.membership_active ? "danger" : "secondary"}
+            onClick={() => void toggleActive(row)}
+            disabled={pending}
+          >
+            {row.member.membership_active ? "Nonaktifkan" : "Aktifkan"}
+          </Button>
+        </div>
+      ),
+    },
   ];
 
   return (
@@ -788,6 +1091,52 @@ function AdminTab() {
           )}
         </div>
       </section>
+
+      {editing ? (
+        <Modal
+          open
+          onClose={() => setEditing(null)}
+          title={`Ubah admin · ${editing.member.full_name}`}
+          description="Data kontak dan biodata admin diperbarui di sini."
+          size="lg"
+          footer={
+            <>
+              <Button onClick={() => setEditing(null)} disabled={pending}>Batal</Button>
+              <Button variant="primary" type="submit" form="admin-edit-form" loading={pending}>Simpan</Button>
+            </>
+          }
+        >
+          <form id="admin-edit-form" onSubmit={saveEdit} className="space-y-4">
+            {form.message ? <InlineAlert tone="danger">{form.message}</InlineAlert> : null}
+            <FormRow>
+              <Field label="Nama lengkap" htmlFor="admin-edit-name" required error={form.fields.full_name}>
+                <Input id="admin-edit-name" required maxLength={120} value={editName} onChange={(e) => setEditName(e.target.value)} />
+              </Field>
+              <Field label="Jenis kelamin" htmlFor="admin-edit-gender">
+                <Select id="admin-edit-gender" value={editGender} onChange={(e) => setEditGender(e.target.value)}>
+                  <option value="">Tidak dicantumkan</option>
+                  <option value="male">Laki-laki</option>
+                  <option value="female">Perempuan</option>
+                </Select>
+              </Field>
+            </FormRow>
+            <FormRow>
+              <Field label="Tempat lahir" htmlFor="admin-edit-birth-place">
+                <Input id="admin-edit-birth-place" maxLength={120} value={editBirthPlace} onChange={(e) => setEditBirthPlace(e.target.value)} />
+              </Field>
+              <Field label="Tanggal lahir" htmlFor="admin-edit-birth-date">
+                <Input id="admin-edit-birth-date" type="date" value={editBirthDate} onChange={(e) => setEditBirthDate(e.target.value)} />
+              </Field>
+            </FormRow>
+            <Field label="Nomor telepon" htmlFor="admin-edit-phone" error={form.fields.phone_number}>
+              <Input id="admin-edit-phone" inputMode="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} />
+            </Field>
+            <Field label="Alamat" htmlFor="admin-edit-address">
+              <Textarea id="admin-edit-address" rows={2} value={editAddress} onChange={(e) => setEditAddress(e.target.value)} />
+            </Field>
+          </form>
+        </Modal>
+      ) : null}
 
       <Modal
         open={open}

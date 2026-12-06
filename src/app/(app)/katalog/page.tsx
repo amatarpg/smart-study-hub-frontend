@@ -264,6 +264,7 @@ function PeriodTab({ canWrite }: { canWrite: boolean }) {
   const periods = useApi<Period[]>("academic-periods?limit=100");
   const years = useApi<Year[]>("academic-years?limit=100");
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Period | null>(null);
   const [yearStart, setYearStart] = useState("");
   const [semester, setSemester] = useState("1");
   const [startsOn, setStartsOn] = useState("");
@@ -275,10 +276,21 @@ function PeriodTab({ canWrite }: { canWrite: boolean }) {
   const yearMap = new Map((years.data ?? []).map((row) => [row.year_start, row]));
 
   function create() {
+    setEditing(null);
     setYearStart(String((years.data ?? [])[0]?.year_start ?? new Date().getFullYear()));
     setSemester("1");
     setStartsOn("");
     setEndsOn("");
+    form.reset();
+    setOpen(true);
+  }
+
+  function edit(period: Period) {
+    setEditing(period);
+    setYearStart(String(period.year_start));
+    setSemester(String(period.semester));
+    setStartsOn(period.starts_on);
+    setEndsOn(period.ends_on);
     form.reset();
     setOpen(true);
   }
@@ -288,11 +300,16 @@ function PeriodTab({ canWrite }: { canWrite: boolean }) {
     form.reset();
     setPending(true);
     try {
-      await api("academic-periods", {
-        method: "POST",
-        body: { year_start: Number(yearStart), semester: Number(semester), starts_on: startsOn, ends_on: endsOn },
-      });
-      toast.success("Semester dibuat");
+      const body = { year_start: Number(yearStart), semester: Number(semester), starts_on: startsOn, ends_on: endsOn };
+      if (editing) {
+        await api(`academic-periods/${editing.id}`, {
+          method: "PUT",
+          body: { expected_revision: editing.revision, ...body },
+        });
+      } else {
+        await api("academic-periods", { method: "POST", body });
+      }
+      toast.success(editing ? "Semester diperbarui" : "Semester dibuat");
       setOpen(false);
       periods.refetch();
     } catch (cause) {
@@ -360,6 +377,9 @@ function PeriodTab({ canWrite }: { canWrite: boolean }) {
             {row.status === "open" ? (
               <Button size="sm" variant="secondary" onClick={() => setClosing(row)}>Tutup</Button>
             ) : null}
+            <Button size="icon" variant="ghost" aria-label={`Ubah semester ${row.semester}`} onClick={() => edit(row)}>
+              <Pencil className="size-3.5" aria-hidden />
+            </Button>
             <Button size="icon" variant="ghost" aria-label="Hapus semester" onClick={() => setConfirm(row)}>
               <Trash2 className="size-3.5 text-danger" aria-hidden />
             </Button>
@@ -398,7 +418,7 @@ function PeriodTab({ canWrite }: { canWrite: boolean }) {
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title="Semester baru"
+        title={editing ? "Ubah semester" : "Semester baru"}
         description="Rentang tanggal dipakai untuk membatasi ujian dan penempatan siswa."
         footer={
           <>
@@ -411,14 +431,14 @@ function PeriodTab({ canWrite }: { canWrite: boolean }) {
           {form.message ? <InlineAlert tone="danger">{form.message}</InlineAlert> : null}
           <FormRow>
             <Field label="Tahun ajaran" htmlFor="period-year" required error={form.fields.year_start}>
-              <Select id="period-year" required value={yearStart} onChange={(e) => setYearStart(e.target.value)}>
+              <Select id="period-year" required value={yearStart} onChange={(e) => setYearStart(e.target.value)} disabled={Boolean(editing)}>
                 {(years.data ?? []).map((year) => (
                   <option key={year.id} value={year.year_start}>{year.label}</option>
                 ))}
               </Select>
             </Field>
             <Field label="Semester" htmlFor="period-semester" required>
-              <Select id="period-semester" value={semester} onChange={(e) => setSemester(e.target.value)}>
+              <Select id="period-semester" value={semester} onChange={(e) => setSemester(e.target.value)} disabled={Boolean(editing)}>
                 <option value="1">Semester 1 (ganjil)</option>
                 <option value="2">Semester 2 (genap)</option>
               </Select>
@@ -800,6 +820,7 @@ function ProgramTab({ canWrite, smk }: { canWrite: boolean; smk: boolean }) {
   const query = useApi<Program[]>(smk ? "expertise-programs?limit=100" : null);
   const toast = useToast();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Program | null>(null);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -818,14 +839,29 @@ function ProgramTab({ canWrite, smk }: { canWrite: boolean; smk: boolean }) {
     );
   }
 
+  function edit(program: Program) {
+    setEditing(program);
+    setCode(program.code);
+    setName(program.name);
+    setDescription(program.description ?? "");
+    form.reset();
+    setOpen(true);
+  }
+
   async function save(event: React.FormEvent) {
     event.preventDefault();
     form.reset();
     setPending(true);
     try {
-      await api("expertise-programs", { method: "POST", body: { code: code.trim().toUpperCase(), name: name.trim(), description: description.trim() || null } });
-      toast.success("Program keahlian dibuat");
+      const body = { code: code.trim().toUpperCase(), name: name.trim(), description: description.trim() || null };
+      if (editing) {
+        await api(`expertise-programs/${editing.id}`, { method: "PUT", body: { expected_revision: editing.revision, ...body } });
+      } else {
+        await api("expertise-programs", { method: "POST", body });
+      }
+      toast.success(editing ? "Program keahlian diperbarui" : "Program keahlian dibuat");
       setOpen(false);
+      setEditing(null);
       setCode("");
       setName("");
       setDescription("");
@@ -863,9 +899,14 @@ function ProgramTab({ canWrite, smk }: { canWrite: boolean; smk: boolean }) {
       align: "right",
       render: (row) =>
         canWrite ? (
-          <Button size="icon" variant="ghost" aria-label={`Hapus ${row.name}`} onClick={() => setConfirm(row)}>
-            <Trash2 className="size-3.5 text-danger" aria-hidden />
-          </Button>
+          <div className="flex justify-end gap-1">
+            <Button size="icon" variant="ghost" aria-label={`Ubah ${row.name}`} onClick={() => edit(row)}>
+              <Pencil className="size-3.5" aria-hidden />
+            </Button>
+            <Button size="icon" variant="ghost" aria-label={`Hapus ${row.name}`} onClick={() => setConfirm(row)}>
+              <Trash2 className="size-3.5 text-danger" aria-hidden />
+            </Button>
+          </div>
         ) : null,
     },
   ];
@@ -884,7 +925,7 @@ function ProgramTab({ canWrite, smk }: { canWrite: boolean; smk: boolean }) {
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title="Program keahlian baru"
+        title={editing ? "Ubah program keahlian" : "Program keahlian baru"}
         footer={
           <>
             <Button onClick={() => setOpen(false)} disabled={pending}>Batal</Button>
@@ -896,7 +937,7 @@ function ProgramTab({ canWrite, smk }: { canWrite: boolean; smk: boolean }) {
           {form.message ? <InlineAlert tone="danger">{form.message}</InlineAlert> : null}
           <FormRow>
             <Field label="Kode" htmlFor="program-code" required error={form.fields.code}>
-              <Input id="program-code" required maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} />
+              <Input id="program-code" required maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} disabled={Boolean(editing)} />
             </Field>
             <Field label="Nama" htmlFor="program-name" required error={form.fields.name}>
               <Input id="program-name" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
@@ -930,6 +971,7 @@ function OfferingTab({ canWrite }: { canWrite: boolean }) {
   const classes = useApi<ClassRoom[]>("classes?limit=100");
   const teachers = useApi<Teacher[]>("teachers?limit=100");
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Offering | null>(null);
   const [classId, setClassId] = useState("");
   const [homeroom, setHomeroom] = useState("");
   const [room, setRoom] = useState("");
@@ -941,9 +983,19 @@ function OfferingTab({ canWrite }: { canWrite: boolean }) {
   const teacherMap = new Map((teachers.data ?? []).map((row) => [row.user_id, row]));
 
   function create() {
+    setEditing(null);
     setClassId("");
     setHomeroom("");
     setRoom("");
+    form.reset();
+    setOpen(true);
+  }
+
+  function edit(offering: Offering) {
+    setEditing(offering);
+    setClassId(offering.class_id);
+    setHomeroom(offering.homeroom_teacher_id ?? "");
+    setRoom(offering.room ?? "");
     form.reset();
     setOpen(true);
   }
@@ -953,11 +1005,19 @@ function OfferingTab({ canWrite }: { canWrite: boolean }) {
     form.reset();
     setPending(true);
     try {
-      await api("class-offerings", {
-        method: "POST",
-        body: { period_id: activePeriod, class_id: classId, homeroom_teacher_id: homeroom || null, room: room.trim() || null },
-      });
-      toast.success("Rombel disimpan");
+      const body = { homeroom_teacher_id: homeroom || null, room: room.trim() || null };
+      if (editing) {
+        await api(`class-offerings/${editing.id}`, {
+          method: "PUT",
+          body: { expected_revision: editing.revision, ...body },
+        });
+      } else {
+        await api("class-offerings", {
+          method: "POST",
+          body: { period_id: activePeriod, class_id: classId, ...body },
+        });
+      }
+      toast.success(editing ? "Rombel diperbarui" : "Rombel disimpan");
       setOpen(false);
       offerings.refetch();
     } catch (cause) {
@@ -993,9 +1053,14 @@ function OfferingTab({ canWrite }: { canWrite: boolean }) {
       align: "right",
       render: (row) =>
         canWrite ? (
-          <Button size="icon" variant="ghost" aria-label="Hapus rombel" onClick={() => setConfirm(row)}>
-            <Trash2 className="size-3.5 text-danger" aria-hidden />
-          </Button>
+          <div className="flex justify-end gap-1">
+            <Button size="icon" variant="ghost" aria-label="Ubah rombel" onClick={() => edit(row)}>
+              <Pencil className="size-3.5" aria-hidden />
+            </Button>
+            <Button size="icon" variant="ghost" aria-label="Hapus rombel" onClick={() => setConfirm(row)}>
+              <Trash2 className="size-3.5 text-danger" aria-hidden />
+            </Button>
+          </div>
         ) : null,
     },
   ];
@@ -1039,7 +1104,7 @@ function OfferingTab({ canWrite }: { canWrite: boolean }) {
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title="Rombel baru"
+        title={editing ? "Ubah rombel" : "Rombel baru"}
         description="Satu kelas hanya boleh punya satu rombel per semester."
         footer={
           <>
@@ -1051,7 +1116,7 @@ function OfferingTab({ canWrite }: { canWrite: boolean }) {
         <form id="offering-form" onSubmit={save} className="space-y-4">
           {form.message ? <InlineAlert tone="danger">{form.message}</InlineAlert> : null}
           <Field label="Kelas" htmlFor="offering-class" required error={form.fields.class_id}>
-            <Select id="offering-class" required value={classId} onChange={(e) => setClassId(e.target.value)}>
+            <Select id="offering-class" required value={classId} onChange={(e) => setClassId(e.target.value)} disabled={Boolean(editing)}>
               <option value="">Pilih kelas</option>
               {(classes.data ?? []).map((row) => (
                 <option key={row.id} value={row.id}>{row.name}</option>
@@ -1114,6 +1179,22 @@ function AssignmentTab({ canWrite }: { canWrite: boolean }) {
     setOpen(true);
   }
 
+  async function toggle(row: Assignment) {
+    setPending(true);
+    try {
+      await api(`teaching-assignments/${row.id}/status`, {
+        method: "PUT",
+        body: { is_active: !row.is_active, reason: row.is_active ? "Dinonaktifkan dari halaman katalog" : "Diaktifkan kembali" },
+      });
+      toast.success(row.is_active ? "Penugasan dinonaktifkan" : "Penugasan diaktifkan");
+      assignments.refetch();
+    } catch (cause) {
+      toast.error("Tidak dapat mengubah status", cause instanceof Error ? cause.message : undefined);
+    } finally {
+      setPending(false);
+    }
+  }
+
   async function save(event: React.FormEvent) {
     event.preventDefault();
     form.reset();
@@ -1141,6 +1222,17 @@ function AssignmentTab({ canWrite }: { canWrite: boolean }) {
       key: "status",
       header: "Status",
       render: (row) => <Badge tone={row.is_active ? "success" : "neutral"}>{row.is_active ? "Aktif" : "Nonaktif"}</Badge>,
+    },
+    {
+      key: "actions",
+      header: "",
+      align: "right" as const,
+      render: (row) =>
+        canWrite ? (
+          <Button size="sm" variant="secondary" onClick={() => void toggle(row)}>
+            {row.is_active ? "Nonaktifkan" : "Aktifkan"}
+          </Button>
+        ) : null,
     },
   ];
 

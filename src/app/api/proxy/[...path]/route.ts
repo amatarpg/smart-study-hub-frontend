@@ -32,6 +32,8 @@ const ALLOWED_ROOTS = new Set([
   "module-versions",
   "class-exams",
   "exam-attempts",
+  "jobs",
+  "auth",
 ]);
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);

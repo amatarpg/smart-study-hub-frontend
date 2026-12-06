@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, CircleHelp, PenLine, Plus, Send, XCircle } from "lucide-react";
+import { CheckCircle2, CircleHelp, Eye, PenLine, Plus, Send, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { api } from "@/lib/api";
 import { statusLabel, statusTone } from "@/lib/format";
 import { useFormErrors } from "@/lib/forms";
 import { useApi } from "@/lib/hooks";
+import { questionsQuery } from "@/lib/queries";
 import type { Choice, Group, Question, QuestionContent, Subject } from "@/lib/types";
 
 interface Props {
@@ -30,13 +31,12 @@ export function QuestionsTab({ groups, subjects, currentUserId, isAdmin }: Props
   const [statusFilter, setStatusFilter] = useState("all");
   const effectiveGroup = selectedGroup || groups[0]?.id || "";
   const query = useApi<Question[]>(
-    effectiveGroup
-      ? `questions?group_id=${effectiveGroup}&limit=100${statusFilter !== "all" ? `&status=${statusFilter}` : ""}`
-      : null,
+    effectiveGroup ? questionsQuery(effectiveGroup, statusFilter) : null,
   );
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Question | null>(null);
   const [reviewing, setReviewing] = useState<Question | null>(null);
+  const [detail, setDetail] = useState<Question | null>(null);
   const [pending, setPending] = useState(false);
 
   const group = groups.find((row) => row.id === effectiveGroup);
@@ -97,6 +97,14 @@ export function QuestionsTab({ groups, subjects, currentUserId, isAdmin }: Props
               Tinjau
             </Button>
           ) : null}
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Lihat detail soal"
+            onClick={() => setDetail(row)}
+          >
+            <Eye className="size-3.5" aria-hidden />
+          </Button>
           <Button
             size="icon"
             variant="ghost"
@@ -211,6 +219,8 @@ export function QuestionsTab({ groups, subjects, currentUserId, isAdmin }: Props
         />
       ) : null}
 
+      {detail ? <QuestionDetail question={detail} onClose={() => setDetail(null)} /> : null}
+
       {reviewing ? (
         <ReviewModal
           question={reviewing}
@@ -222,6 +232,83 @@ export function QuestionsTab({ groups, subjects, currentUserId, isAdmin }: Props
         />
       ) : null}
     </>
+  );
+}
+
+function QuestionDetail({ question, onClose }: { question: Question; onClose: () => void }) {
+  const query = useApi<Question>(`questions/${question.id}`);
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Detail soal"
+      description="Diambil langsung dari GET /questions/{id} saat dibuka."
+      size="lg"
+      footer={
+        <Button variant="secondary" onClick={onClose}>
+          Tutup
+        </Button>
+      }
+    >
+      {query.loading ? (
+        <p className="text-label text-muted">Memuat detail soal…</p>
+      ) : query.error ? (
+        <ErrorState message={query.error} onRetry={query.refetch} compact />
+      ) : query.data ? (
+        <QuestionBody question={query.data} />
+      ) : null}
+    </Modal>
+  );
+}
+
+function QuestionBody({ question }: { question: Question }) {
+  const content = question.content;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={statusTone(question.status)}>{statusLabel(question.status)}</Badge>
+        <Badge tone="neutral">{content.kind === "essay" ? "Esai" : "Pilihan ganda"}</Badge>
+        <span className="text-meta text-muted">revisi {question.revision}</span>
+      </div>
+      <p className="whitespace-pre-wrap text-label text-heading">{content.prompt}</p>
+      {content.kind === "multiple_choice" ? (
+        <ul className="space-y-2">
+          {content.options.map((option) => {
+            const correct = option.key === content.correct_option;
+            return (
+              <li
+                key={option.key}
+                className={
+                  correct
+                    ? "flex items-start gap-3 rounded-panel border border-success/30 bg-success-soft px-3 py-2.5"
+                    : "flex items-start gap-3 rounded-panel border px-3 py-2.5"
+                }
+              >
+                <span className="font-mono text-meta font-semibold">{option.key}</span>
+                <span className="min-w-0 flex-1 text-label">{option.text}</span>
+                {correct ? (
+                  <span className="flex items-center gap-1 text-meta font-semibold text-success">
+                    <CheckCircle2 className="size-3.5" aria-hidden />
+                    Benar
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <div className="rounded-panel border bg-surface-2/50 p-3">
+          <p className="text-meta uppercase tracking-[0.06em] text-muted">Rubrik penilaian</p>
+          <p className="mt-1 whitespace-pre-wrap text-label">{content.rubric || "Belum diisi."}</p>
+        </div>
+      )}
+      {question.review_note ? (
+        <InlineAlert tone="warning" title="Catatan peninjau">
+          {question.review_note}
+        </InlineAlert>
+      ) : null}
+    </div>
   );
 }
 

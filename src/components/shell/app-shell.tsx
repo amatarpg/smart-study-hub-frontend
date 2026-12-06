@@ -2,6 +2,7 @@
 
 import {
   AlertTriangle,
+  BarChart3,
   ClipboardList,
   LayoutDashboard,
   LibraryBig,
@@ -10,6 +11,7 @@ import {
   LogOut,
   Menu,
   ScrollText,
+  UserCog,
   UserRound,
   Users,
   type LucideIcon,
@@ -51,6 +53,8 @@ const NAV: NavItem[] = [
     icon: ClipboardList,
     roles: ALL,
   },
+  { href: "/laporan", label: "Laporan & statistik", icon: BarChart3, roles: ["admin", "teacher"] },
+  { href: "/pengguna", label: "Pengguna & akses", icon: UserCog, roles: ["admin"] },
   { href: "/audit", label: "Jejak audit", icon: ScrollText, roles: ["admin"] },
   { href: "/akun", label: "Akun & sekolah", icon: UserRound, roles: ALL },
 ];
@@ -185,7 +189,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     .filter((item): item is NavItem => Boolean(item));
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[264px_1fr]">
+    <div className="flex h-dvh flex-col overflow-hidden lg:grid lg:h-auto lg:min-h-dvh lg:grid-cols-[264px_1fr] lg:overflow-visible">
       <aside className="sticky top-0 hidden h-dvh flex-col bg-sidebar text-white lg:flex">
         <div className="flex items-center gap-3 border-b border-white/[0.08] px-5 py-5">
           <LogoMark size={34} />
@@ -243,7 +247,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <div className="flex min-h-dvh min-w-0 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:min-h-dvh lg:overflow-visible">
         <header className="sticky top-0 z-30 border-b bg-bg/85 backdrop-blur">
           <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
             <button
@@ -285,14 +289,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main
           id="main"
           tabIndex={-1}
-          className="mx-auto w-full max-w-[1240px] flex-1 px-4 pb-28 pt-6 outline-none sm:px-6 lg:px-8 lg:pb-12 lg:pt-8"
+          className="mx-auto w-full max-w-[1240px] flex-1 px-4 pb-8 pt-6 outline-none sm:px-6 lg:px-8 lg:pb-12 lg:pt-8"
         >
           {children}
         </main>
       </div>
 
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 border-t bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="shrink-0 border-t bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
         aria-label="Navigasi utama"
       >
         <ul className={cn("mx-auto flex", mobileItems.length > 3 ? "max-w-md" : "max-w-xs")}>

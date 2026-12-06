@@ -331,3 +331,40 @@ export interface Pagination {
   limit?: number;
   offset?: number;
 }
+
+export interface SchoolUser {
+  id: string;
+  email: string;
+  full_name: string;
+  is_platform_admin: boolean;
+  is_active: boolean;
+  role: Role;
+  membership_active: boolean;
+}
+
+export interface ReportJob {
+  id: string;
+  school_id: string;
+  status: string;
+  result: Record<string, unknown> | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface SubjectStatistics {
+  subject_count: number;
+  [key: string]: unknown;
+}
+
+export type TransitionAction = "continued" | "promoted" | "repeated" | "graduated" | "withdrawn";
+
+export interface TransitionResult {
+  previous: Enrollment;
+  current: Enrollment | null;
+  student: Student;
+}
+
+export interface WsTicket {
+  ticket: string;
+  expires_in: number;
+}

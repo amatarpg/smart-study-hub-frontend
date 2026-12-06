@@ -106,9 +106,10 @@ function EducatorExams({ tab }: { tab: string }) {
 
 function EducatorContent({ periodId, tab }: { periodId: string; tab: string }) {
   const { session } = useSession();
+  const isAdmin = session?.school.role === "admin";
   const classes = useApi<ClassRoom[]>("classes?limit=100");
   const subjects = useApi<Subject[]>("subjects?limit=100");
-  const teachers = useApi<Teacher[]>("teachers?limit=100");
+  const teachers = useApi<Teacher[]>(isAdmin ? "teachers?limit=100" : null);
   const groups = useApi<Group[]>(`coordination-groups?period_id=${periodId}&limit=100`);
   const assignments = useApi<Assignment[]>(`teaching-assignments?period_id=${periodId}&limit=100`);
 
@@ -125,7 +126,6 @@ function EducatorContent({ periodId, tab }: { periodId: string; tab: string }) {
   const teacherRows = teachers.data ?? [];
   const groupRows = groups.data ?? [];
   const assignmentRows = (assignments.data ?? []).filter((row) => row.is_active);
-  const isAdmin = session.school.role === "admin";
 
   if (tab === "modul") {
     return (

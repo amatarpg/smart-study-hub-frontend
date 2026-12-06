@@ -122,4 +122,12 @@ describe("middleware routing", () => {
     const response = middleware(navigation("/zzz-tidak-ada", `${COOKIE.access}=token`));
     expect(response.headers.get("x-middleware-next")).toBe("1");
   });
+
+  it("guards the report and user management pages for a signed-out visitor", () => {
+    for (const pathname of ["/laporan", "/pengguna"]) {
+      const response = middleware(navigation(pathname));
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toBe(`http://app.test/login?next=${encodeURIComponent(pathname)}`);
+    }
+  });
 });

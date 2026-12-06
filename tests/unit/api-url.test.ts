@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { QUESTIONS_PAGE_LIMIT, questionsQuery } from "@/lib/queries";
 import { normalizeApiUrl } from "@/lib/server/backend";
 
 describe("normalizeApiUrl", () => {
@@ -17,5 +18,22 @@ describe("normalizeApiUrl", () => {
   it("keeps an empty value empty so the missing-config error still fires", () => {
     expect(normalizeApiUrl("")).toBe("");
     expect(normalizeApiUrl("   ")).toBe("");
+  });
+});
+
+describe("questionsQuery", () => {
+  it("never asks for more questions than the backend accepts", () => {
+    const params = new URL(`http://x/${questionsQuery("group-1")}`).searchParams;
+    expect(Number(params.get("limit"))).toBeLessThanOrEqual(50);
+    expect(Number(params.get("limit"))).toBe(QUESTIONS_PAGE_LIMIT);
+  });
+
+  it("carries the group and only adds a real status filter", () => {
+    const all = new URL(`http://x/${questionsQuery("group-1", "all")}`).searchParams;
+    expect(all.get("group_id")).toBe("group-1");
+    expect(all.has("status")).toBe(false);
+
+    const draft = new URL(`http://x/${questionsQuery("group-1", "draft")}`).searchParams;
+    expect(draft.get("status")).toBe("draft");
   });
 });

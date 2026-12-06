@@ -13,6 +13,7 @@ import { api } from "@/lib/api";
 import { formatDateTime, statusLabel, statusTone } from "@/lib/format";
 import { useFormErrors } from "@/lib/forms";
 import { useApi } from "@/lib/hooks";
+import { questionsQuery } from "@/lib/queries";
 import type {
   Group,
   Module,
@@ -306,7 +307,7 @@ function ModuleDetailModal({
 }) {
   const toast = useToast();
   const detail = useApi<ModuleDetailType>(`exam-modules/${moduleId}`);
-  const approved = useApi<Question[]>(`questions?group_id=${groupId}&status=approved&limit=100`);
+  const approved = useApi<Question[]>(questionsQuery(groupId, "approved"));
   const versions = useApi<Version[]>(`exam-modules/${moduleId}/versions?limit=100`);
   const [questionId, setQuestionId] = useState("");
   const [points, setPoints] = useState("1");

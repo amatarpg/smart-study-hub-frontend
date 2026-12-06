@@ -71,6 +71,7 @@ function defaultMessage(status: number): string {
 interface ApiInit {
   method?: "GET" | "POST" | "PUT" | "DELETE";
   body?: unknown;
+  headers?: Record<string, string>;
   signal?: AbortSignal;
 }
 
@@ -79,7 +80,10 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   try {
     response = await fetch(`/api/proxy/${path.replace(/^\/+/, "")}`, {
       method: init.method ?? "GET",
-      headers: init.body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: {
+        ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...init.headers,
+      },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: init.signal,
       credentials: "same-origin",

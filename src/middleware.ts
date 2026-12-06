@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const PUBLIC_PATHS = ["/login"];
 
-const PROTECTED_PATHS = ["/", "/akun", "/audit", "/direktori", "/katalog", "/ujian"];
+const PROTECTED_PATHS = ["/", "/akun", "/audit", "/direktori", "/katalog", "/laporan", "/pengguna", "/ujian"];
 
 function matches(pathname: string, paths: string[]) {
   return paths.some((path) =>
