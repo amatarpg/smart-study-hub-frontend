@@ -9,3 +9,6 @@ next-env.d.ts
 
 # Local browser artifacts from QA runs
 .mlai/browser/
+
+# Netlify CLI state
+.netlify/
