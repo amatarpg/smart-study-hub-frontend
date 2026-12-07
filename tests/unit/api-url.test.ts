@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { QUESTIONS_PAGE_LIMIT, questionsQuery } from "@/lib/queries";
+import { QUESTIONS_PAGE_LIMIT, needsEnrollmentDestination, questionsQuery } from "@/lib/queries";
 import { normalizeApiUrl } from "@/lib/server/backend";
 
 describe("normalizeApiUrl", () => {
@@ -18,6 +18,19 @@ describe("normalizeApiUrl", () => {
   it("keeps an empty value empty so the missing-config error still fires", () => {
     expect(normalizeApiUrl("")).toBe("");
     expect(normalizeApiUrl("   ")).toBe("");
+  });
+});
+
+describe("needsEnrollmentDestination", () => {
+  it("requires a target period and class for promotions, repetitions and continuations", () => {
+    expect(needsEnrollmentDestination("promoted")).toBe(true);
+    expect(needsEnrollmentDestination("repeated")).toBe(true);
+    expect(needsEnrollmentDestination("continued")).toBe(true);
+  });
+
+  it("sends no destination when a student graduates or withdraws", () => {
+    expect(needsEnrollmentDestination("graduated")).toBe(false);
+    expect(needsEnrollmentDestination("withdrawn")).toBe(false);
   });
 });
 

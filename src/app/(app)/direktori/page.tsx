@@ -14,10 +14,11 @@ import { PageSkeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState, InlineAlert } from "@/components/ui/states";
 import { DataTable, type Column } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import { formatDate, statusLabel, statusTone } from "@/lib/format";
 import { useFormErrors } from "@/lib/forms";
 import { useApi } from "@/lib/hooks";
+import { needsEnrollmentDestination } from "@/lib/queries";
 import type {
   ClassRoom,
   Enrollment,
@@ -26,6 +27,7 @@ import type {
   Student,
   Teacher,
   TransitionAction,
+  TransitionResult,
 } from "@/lib/types";
 
 const TABS = [
@@ -33,6 +35,10 @@ const TABS = [
   { key: "guru", label: "Guru" },
   { key: "admin", label: "Admin sekolah" },
 ];
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
 
 interface AccountValue {
   full_name: string;
@@ -361,16 +367,23 @@ function StudentDetail({
   const periods = useApi<Period[]>("academic-periods?limit=100");
   const classes = useApi<ClassRoom[]>("classes?limit=100");
   const openPeriod = (periods.data ?? []).find((row) => row.status === "open");
-  const [periodId, setPeriodId] = useState(openPeriod?.id ?? "");
+  const [periodOverride, setPeriodOverride] = useState("");
+  const periodId = periodOverride || openPeriod?.id || (periods.data ?? [])[0]?.id || "";
   const [classId, setClassId] = useState("");
   const [transitionFor, setTransitionFor] = useState<Enrollment | null>(null);
   const [transitionAction, setTransitionAction] = useState<TransitionAction>("promoted");
   const [targetClassId, setTargetClassId] = useState("");
+  const [targetPeriodId, setTargetPeriodId] = useState("");
+  const [effectiveOn, setEffectiveOn] = useState(today());
   const [pending, setPending] = useState(false);
   const enrollments = useApi<Enrollment[]>(
     periodId ? `student-enrollments?period_id=${periodId}&student_id=${student.id}&limit=50` : null,
   );
   const classMap = new Map((classes.data ?? []).map((row) => [row.id, row]));
+  const sourcePeriod = (periods.data ?? []).find((row) => row.id === transitionFor?.period_id);
+  const needsTarget = needsEnrollmentDestination(transitionAction);
+  const sourceEnded = sourcePeriod ? sourcePeriod.ends_on <= today() : true;
+  const destinationPeriods = (periods.data ?? []).filter((row) => row.id !== sourcePeriod?.id);
 
   const TRANSITIONS: { action: TransitionAction; label: string; hint: string }[] = [
     { action: "promoted", label: "Naik kelas", hint: "Tutup semester ini dan tempatkan ke kelas berikutnya." },
@@ -383,24 +396,32 @@ function StudentDetail({
   async function transition(event: React.FormEvent) {
     event.preventDefault();
     if (!transitionFor) return;
+    const needsTarget = needsEnrollmentDestination(transitionAction);
+    if (needsTarget && (!targetPeriodId || !targetClassId)) {
+      toast.error("Lengkapi tujuan", "Naik kelas, tinggal kelas dan lanjut semester butuh semester dan kelas tujuan.");
+      return;
+    }
     setPending(true);
     try {
-      await api(`student-enrollments/${transitionFor.id}/transition`, {
+      await api<TransitionResult>(`student-enrollments/${transitionFor.id}/transition`, {
         method: "POST",
         body: {
           expected_revision: transitionFor.revision,
           action: transitionAction,
-          effective_on: new Date().toISOString().slice(0, 10),
-          target_class_id: targetClassId || null,
+          effective_on: effectiveOn,
+          target_period_id: needsTarget ? targetPeriodId : null,
+          target_class_id: needsTarget ? targetClassId : null,
         },
       });
       toast.success("Status kesiswaan diperbarui", "Rekaman lama ditutup, rekaman baru dibuat bila relevan.");
       setTransitionFor(null);
       setTargetClassId("");
+      setTargetPeriodId("");
       enrollments.refetch();
+      periods.refetch();
       onChanged();
     } catch (cause) {
-      toast.error("Transisi gagal", cause instanceof Error ? cause.message : undefined);
+      toast.error("Transisi gagal", errorMessage(cause));
     } finally {
       setPending(false);
     }
@@ -488,7 +509,7 @@ function StudentDetail({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-label font-semibold text-heading">Penempatan kelas</p>
             <div className="w-48">
-              <Select aria-label="Pilih semester penempatan" value={periodId} onChange={(e) => setPeriodId(e.target.value)}>
+              <Select aria-label="Pilih semester penempatan" value={periodId} onChange={(e) => setPeriodOverride(e.target.value)}>
                 {(periods.data ?? []).map((period) => (
                   <option key={period.id} value={period.id}>Semester {period.semester} · {period.year_start}</option>
                 ))}
@@ -519,6 +540,12 @@ function StudentDetail({
                         setTransitionFor(row);
                         setTransitionAction("promoted");
                         setTargetClassId("");
+                        const current = (periods.data ?? []).find((item) => item.id === row.period_id);
+                        const next = (periods.data ?? [])
+                          .filter((item) => !current || item.starts_on > current.starts_on)
+                          .sort((a, b) => a.starts_on.localeCompare(b.starts_on))[0];
+                        setTargetPeriodId(next?.id ?? "");
+                        setEffectiveOn(today());
                       }}
                     >
                       Proses kenaikan / kelulusan
@@ -549,22 +576,78 @@ function StudentDetail({
                 <Field
                   label="Kelas tujuan"
                   htmlFor="transition-class"
-                  hint={transitionAction === "promoted" || transitionAction === "repeated" ? "Wajib dipilih." : "Kosongkan bila tidak pindah kelas."}
+                  hint={needsTarget ? "Wajib dipilih." : "Tidak dipakai untuk lulus/berhenti."}
+                  required={needsTarget}
                 >
-                  <Select id="transition-class" value={targetClassId} onChange={(e) => setTargetClassId(e.target.value)}>
-                    <option value="">Tanpa kelas tujuan</option>
+                  <Select
+                    id="transition-class"
+                    value={targetClassId}
+                    onChange={(e) => setTargetClassId(e.target.value)}
+                    disabled={!needsTarget}
+                  >
+                    <option value="">Pilih kelas</option>
                     {(classes.data ?? []).map((row) => (
                       <option key={row.id} value={row.id}>{row.name}</option>
                     ))}
                   </Select>
                 </Field>
               </FormRow>
+              <FormRow>
+                <Field
+                  label="Semester tujuan"
+                  htmlFor="transition-period"
+                  hint={needsTarget ? "Semester tempat siswa melanjutkan." : "Tidak dipakai untuk lulus/berhenti."}
+                  required={needsTarget}
+                >
+                  <Select
+                    id="transition-period"
+                    value={targetPeriodId}
+                    onChange={(e) => setTargetPeriodId(e.target.value)}
+                    disabled={!needsTarget}
+                  >
+                    <option value="">Pilih semester</option>
+                    {destinationPeriods.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.year_start}/{row.year_start + 1} · Semester {row.semester}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field
+                  label="Tanggal berlaku"
+                  htmlFor="transition-date"
+                  hint={sourcePeriod ? `Semester asal berakhir ${formatDate(sourcePeriod.ends_on)}.` : undefined}
+                  required
+                >
+                  <Input
+                    id="transition-date"
+                    type="date"
+                    value={effectiveOn}
+                    max={today()}
+                    onChange={(e) => setEffectiveOn(e.target.value)}
+                    required
+                  />
+                </Field>
+              </FormRow>
+              {needsTarget && !sourceEnded ? (
+                <InlineAlert tone="warning" title="Semester asal belum selesai">
+                  Transisi dapat disimpan setelah {formatDate(sourcePeriod?.ends_on)}; untuk sekarang simpan sebagai
+                  berhenti/lulus bila memang berakhir lebih awal.
+                </InlineAlert>
+              ) : null}
               <p className="text-meta text-muted">
                 {TRANSITIONS.find((item) => item.action === transitionAction)?.hint}
               </p>
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="secondary" onClick={() => setTransitionFor(null)} disabled={pending}>Batal</Button>
-                <Button type="submit" variant="primary" loading={pending}>Simpan transisi</Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  loading={pending}
+                  disabled={needsTarget && (!sourceEnded || !targetPeriodId || !targetClassId)}
+                >
+                  Simpan transisi
+                </Button>
               </div>
             </form>
           ) : null}
