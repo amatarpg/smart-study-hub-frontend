@@ -248,7 +248,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:min-h-dvh lg:overflow-visible">
-        <header className="sticky top-0 z-30 border-b bg-bg/85 backdrop-blur">
+        <header className="relative z-30 border-b bg-bg/85 backdrop-blur lg:sticky lg:top-0">
           <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
             <button
               type="button"
