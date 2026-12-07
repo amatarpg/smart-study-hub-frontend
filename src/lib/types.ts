@@ -140,6 +140,12 @@ export interface StudentProfile extends Omit<Student, "member"> {
   member?: Member;
 }
 
+export interface GroupTeacher {
+  id: string;
+  full_name: string;
+  is_coordinator: boolean;
+}
+
 export interface Teacher {
   id: string;
   school_id: string;

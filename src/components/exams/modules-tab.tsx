@@ -16,6 +16,7 @@ import { useApi } from "@/lib/hooks";
 import { questionsQuery } from "@/lib/queries";
 import type {
   Group,
+  GroupTeacher,
   Module,
   ModuleDetail as ModuleDetailType,
   Question,
@@ -58,6 +59,10 @@ export function ModulesTab({
   const [detailId, setDetailId] = useState<string | null>(null);
 
   const [groupOpen, setGroupOpen] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
+  const [nextCoordinator, setNextCoordinator] = useState("");
+  const [managePending, setManagePending] = useState(false);
+  const [manageError, setManageError] = useState<string | null>(null);
   const [groupSubject, setGroupSubject] = useState("");
   const [groupGrade, setGroupGrade] = useState(String(gradeLevels[0] ?? 10));
   const [coordinator, setCoordinator] = useState("");
@@ -86,6 +91,32 @@ export function ModulesTab({
       setFormError(cause instanceof Error ? cause.message : "Modul gagal dibuat");
     } finally {
       setPending(false);
+    }
+  }
+
+  const groupTeachers = useApi<GroupTeacher[]>(
+    manageOpen && group ? `coordination-groups/${group.id}/teachers` : null,
+  );
+
+  async function changeCoordinator(event: React.FormEvent) {
+    event.preventDefault();
+    if (!group) return;
+    setManageError(null);
+    setManagePending(true);
+    try {
+      await api(`coordination-groups/${group.id}/coordinator`, {
+        method: "PUT",
+        body: { coordinator_id: nextCoordinator || null, expected_revision: group.revision },
+      });
+      toast.success("Koordinator diperbarui", nextCoordinator ? "Guru baru kini memegang kelompok ini." : "Kelompok kini tanpa koordinator.");
+      setManageOpen(false);
+      setNextCoordinator("");
+      onGroupsChanged();
+      groupTeachers.refetch();
+    } catch (cause) {
+      setManageError(cause instanceof Error ? cause.message : "Gagal mengubah koordinator");
+    } finally {
+      setManagePending(false);
     }
   }
 
@@ -181,6 +212,19 @@ export function ModulesTab({
                         ? "Anda koordinator"
                         : `Koordinator: ${teacherMap.get(group.coordinator_id ?? "")?.member.full_name ?? "belum ditunjuk"}`}
                     </Badge>
+                    {isAdmin ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setNextCoordinator(group.coordinator_id ?? "");
+                          setManageError(null);
+                          setManageOpen(true);
+                        }}
+                      >
+                        Kelola grup
+                      </Button>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
@@ -225,6 +269,64 @@ export function ModulesTab({
           )}
         </div>
       </section>
+
+      <Modal
+        open={manageOpen}
+        onClose={() => setManageOpen(false)}
+        title="Kelola grup"
+        description={
+          group
+            ? `${subjectMap.get(group.subject_id)?.name ?? "Mapel"} · tingkat ${group.grade_level}`
+            : undefined
+        }
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setManageOpen(false)} disabled={managePending}>
+              Batal
+            </Button>
+            <Button variant="primary" loading={managePending} onClick={changeCoordinator}>
+              Simpan koordinator
+            </Button>
+          </>
+        }
+      >
+        <form className="space-y-4" onSubmit={changeCoordinator}>
+          <div>
+            <p className="text-meta uppercase tracking-[0.06em] text-muted">Guru di kelompok ini</p>
+            {groupTeachers.error ? (
+              <ErrorState message={groupTeachers.error} onRetry={groupTeachers.refetch} compact />
+            ) : groupTeachers.loading && !groupTeachers.data ? (
+              <div className="skeleton mt-2 h-12 w-full" />
+            ) : (groupTeachers.data?.length ?? 0) === 0 ? (
+              <p className="mt-2 text-label text-muted">Belum ada guru yang ditugaskan ke kelompok ini.</p>
+            ) : (
+              <ul className="mt-2 divide-y rounded-panel border">
+                {groupTeachers.data?.map((teacher) => (
+                  <li key={teacher.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
+                    <span className="text-label">{teacher.full_name}</span>
+                    {teacher.is_coordinator ? <Badge tone="accent">Koordinator</Badge> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <Field label="Koordinator" htmlFor="group-next-coordinator" hint="Kosongkan untuk melepas koordinator lama.">
+            <Select
+              id="group-next-coordinator"
+              value={nextCoordinator}
+              onChange={(e) => setNextCoordinator(e.target.value)}
+            >
+              <option value="">Tanpa koordinator</option>
+              {teachers.map((teacher) => (
+                <option key={teacher.user_id} value={teacher.user_id}>
+                  {teacher.member.full_name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {manageError ? <InlineAlert tone="danger" title="Gagal menyimpan">{manageError}</InlineAlert> : null}
+        </form>
+      </Modal>
 
       <Modal
         open={createOpen}
